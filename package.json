@@ -1,0 +1,11 @@
+{
+  "name": "bamboo-cicada",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "3D 竹知了传统玩具仿真网页游戏(Three.js + Web Audio 实时合成 + MediaPipe 手势)",
+  "scripts": {
+    "start": "node server.js",
+    "verify": "node verify.mjs"
+  }
+}
