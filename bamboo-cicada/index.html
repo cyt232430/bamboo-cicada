@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a1712" />
+  <meta name="description" content="竹知了(竹蝉)：一搓就「哇呜哇呜」叫的传统竹制玩具，3D 仿真 + Web Audio 实时合成蝉鸣声，支持鼠标/触摸/摇一摇/摄像头手势。" />
+  <meta property="og:title" content="竹知了 · 3D 仿真玩具" />
+  <meta property="og:description" content="一搓就「哇呜」叫的传统竹制玩具，3D 仿真 + 实时合成蝉鸣声，转得越快叫声越响越高。" />
+  <meta property="og:type" content="website" />
+  <title>竹知了 · 3D 仿真玩具</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎋</text></svg>" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 3D 渲染容器 -->
+  <div id="stage" aria-hidden="true"></div>
+
+  <!-- 顶部工具条 -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-name">竹知了<span class="brand-sub">· 3D 仿真</span></span>
+    </div>
+    <div class="toolbar">
+      <button id="btn-sound" class="btn" title="开关音效">🔊 <span class="btn-label">音效</span></button>
+      <button id="btn-cam" class="btn" title="开启手势识别">📷 <span class="btn-label">手势</span></button>
+      <button id="btn-reset" class="btn" title="重置视角">🎯 <span class="btn-label">视角</span></button>
+      <button id="btn-help" class="btn" title="玩法说明">❓ <span class="btn-label">帮助</span></button>
+    </div>
+  </header>
+
+  <!-- 底部仪表盘 -->
+  <section class="hud" id="hud">
+    <!-- 转速表 -->
+    <div class="hud-card rpm-card">
+      <div class="gauge-wrap">
+        <svg class="gauge" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <linearGradient id="gauge-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#ffd76a"/>
+              <stop offset="55%" stop-color="#ff9b3d"/>
+              <stop offset="100%" stop-color="#ff4d3d"/>
+            </linearGradient>
+          </defs>
+          <circle class="gauge-track" cx="60" cy="60" r="52" fill="none" stroke-width="8"/>
+          <circle id="rpm-ring" class="gauge-arc" cx="60" cy="60" r="52" fill="none" stroke-width="8"
+            stroke="url(#gauge-grad)" stroke-linecap="round"
+            stroke-dasharray="326.73" stroke-dashoffset="326.73" transform="rotate(-90 60 60)"/>
+        </svg>
+        <div class="gauge-center">
+          <div id="rpm-num" class="rpm-num">0</div>
+          <div class="rpm-unit">RPM</div>
+        </div>
+      </div>
+      <div class="stat-line"><span>本次峰值</span><b id="peak-cur">0</b><span class="stat-best">最佳 <i id="peak-best">0</i></span></div>
+      <div class="goal">
+        <div class="goal-head"><span>🎯 冲上 5000 RPM</span><span id="goal-rpm-text">0%</span></div>
+        <div class="goal-bar"><i id="goal-rpm-bar" style="width:0%"></i></div>
+      </div>
+    </div>
+
+    <!-- 鸣叫计时 -->
+    <div class="hud-card streak-card">
+      <div class="streak-big">
+        <span class="streak-label">连续鸣叫</span>
+        <span id="streak-cur" class="streak-num">0.0</span><span class="streak-unit">s</span>
+      </div>
+      <div class="stat-line"><span>本次最长</span><b id="streak-session">0.0</b><span class="stat-best">最佳 <i id="streak-best">0.0</i></span></div>
+      <div class="goal">
+        <div class="goal-head"><span>🎯 连续鸣叫 20 秒</span><span id="goal-streak-text">0%</span></div>
+        <div class="goal-bar"><i id="goal-streak-bar" style="width:0%"></i></div>
+      </div>
+    </div>
+
+    <!-- 音量计 + 得分 -->
+    <div class="hud-card level-card">
+      <div class="stat-line"><span>声压</span><b id="level-tag">-</b></div>
+      <div class="level-meter" id="level-meter">
+        <i style="height:0%"></i>
+      </div>
+      <div class="score-block">
+        <div class="score-line"><span>总积分</span><b id="score-cur">0</b></div>
+        <div class="score-best">最佳 <i id="score-best">0</i></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 操作提示 -->
+  <div class="hint" id="hint">🖐️ 按住并快速来回拖动 = 搓动竹签（右键拖动 / 双指 = 旋转视角，滚轮 = 缩放）</div>
+
+  <!-- 摄像头小窗 -->
+  <div class="cam-panel" id="cam-panel" hidden>
+    <video id="cam-video" playsinline muted></video>
+    <canvas id="cam-canvas"></canvas>
+    <div class="cam-status" id="cam-status">手势启动中…</div>
+    <button class="cam-close" id="btn-cam-close" title="关闭摄像头">✕</button>
+  </div>
+
+  <!-- 开始覆盖层 -->
+  <div class="overlay" id="start-overlay">
+    <div class="overlay-card">
+      <h1>竹知了 <span class="zh">竹蝉</span></h1>
+      <p class="subtitle">一搓就「哇呜哇呜」叫的传统竹制玩具 · 3D 仿真</p>
+      <div class="start-how">
+        <div class="how-item"><span>🖱️</span> 鼠标按住快速来回拖动</div>
+        <div class="how-item"><span>👆</span> 手指快速来回滑动</div>
+        <div class="how-item"><span>📳</span> 摇一摇手机</div>
+        <div class="how-item"><span>📷</span> 摄像头手势搓动</div>
+      </div>
+      <button id="btn-start" class="btn-primary">开始体验 ▶</button>
+      <p class="start-note">声音由 Web Audio 实时合成 · 建议开启声音</p>
+    </div>
+  </div>
+
+  <!-- 帮助覆盖层 -->
+  <div class="overlay" id="help-overlay" hidden>
+    <div class="overlay-card help-card">
+      <h2>玩法说明</h2>
+      <div class="help-body">
+        <h3>🧸 是什么？</h3>
+        <p>竹知了：一根竹签穿过薄竹片中心，快速搓动竹签让竹片高速旋转，竹片切割空气发出蝉鸣般的「哇呜」声。转得越快，声音越响、音调越高；慢下来则变闷变低，直至停止。</p>
+        <h3>🕹️ 怎么玩？</h3>
+        <ul>
+          <li><b>鼠标</b>：按住左键快速左右/来回拖动 = 搓动竹签；右键拖动旋转视角；滚轮缩放。</li>
+          <li><b>触屏</b>：单指快速来回滑动 = 搓动；双指旋转视角、捏合缩放。</li>
+          <li><b>摇一摇</b>：手机上摇动设备即可加速。</li>
+          <li><b>手势</b>：点右上角「手势」，摄像头前用手掌来回搓动（或双手合十搓动）驱动旋转。</li>
+        </ul>
+        <h3>🏆 挑战</h3>
+        <ul>
+          <li><b>连续鸣叫</b>：让转速保持在鸣叫线以上，坚持 20 秒。</li>
+          <li><b>极速飞蝉</b>：冲上 5000 RPM 的转速。</li>
+          <li>两项均有实时计分与本地最好成绩记录。</li>
+        </ul>
+      </div>
+      <button id="btn-close-help" class="btn-primary">知道了</button>
+    </div>
+  </div>
+
+  <!-- 提示气泡 -->
+  <div class="toast" id="toast" hidden></div>
+
+  <!-- 加载失败覆盖层 -->
+  <div class="overlay" id="fatal" hidden>
+    <div class="overlay-card">
+      <h2>😥 加载失败</h2>
+      <p id="fatal-msg" class="fatal-msg">未知错误</p>
+      <button class="btn-primary" onclick="location.reload()">重试</button>
+    </div>
+  </div>
+
+  <script>
+    // 内联脚本：即使 ES 模块因 file:// 等原因无法加载，也能给出明确提示
+    if (location.protocol === 'file:') {
+      document.addEventListener('DOMContentLoaded', function () {
+        var el = document.getElementById('fatal');
+        document.getElementById('fatal-msg').textContent =
+          '检测到通过 file:// 直接双击打开，浏览器会禁止加载本地 ES 模块，导致页面无响应。\n\n请在本目录运行：node server.js\n然后用浏览器访问：http://localhost:8080';
+        el.hidden = false;
+      });
+    }
+  </script>
+
+  <script type="module">
+    (async () => {
+      try {
+        await import('./js/main.js');
+      } catch (e) {
+        var msg = (e && e.message) ? e.message : String(e);
+        var el = document.getElementById('fatal');
+        document.getElementById('fatal-msg').textContent =
+          '应用加载失败：' + msg +
+          '\n\n可能原因：\n1) 通过 file:// 打开 —— 请运行 node server.js 后访问 http://localhost:8080\n2) Three.js 的 CDN 网络不可达 —— 请换网络或稍后重试';
+        el.hidden = false;
+      }
+    })();
+  </script>
+</body>
+</html>
